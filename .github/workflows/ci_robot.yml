@@ -1,0 +1,78 @@
+name: Robot Framework E2E & API Tests
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+    inputs:
+      test_tag:
+        description: "Test tag to be run"
+        required: true
+        default: "Authentication"
+        type: choice
+        options:
+          - Authentication
+          - Backend
+          - Frontend
+      browser:
+        description: "Browser for frontend tests"
+        required: true
+        default: "Chrome"
+        type: choice
+        options:
+          - Chrome 
+          - Firefox
+          - Edge
+
+permissions:
+  contents: read
+
+jobs:
+  tests_e2e:
+    name: Robot Tests (${{ inputs.browser || 'Chrome' }} - ${{ inputs.test_tag || 'Authentication' }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    env:
+      APP_BASE_URL: ${{ vars.APP_BASE_URL || 'https://practice.expandtesting.com' }}
+      TEST_USERNAME: ${{ secrets.TEST_USERNAME || 'practice' }}
+      TEST_PASSWORD: ${{ secrets.TEST_PASSWORD || 'SuperSecretPassword!' }}
+      HEADLESS: "true"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+          cache: "pip"
+
+      - name: Install project dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install --no-cache-dir -r requirements.txt
+
+      - name: Prepare report output directory
+        run: |
+          REPORT_DIR="./reports/run_${{ github.run_id }}_${{ github.run_attempt }}"
+          mkdir -p "${REPORT_DIR}"
+          echo "REPORT_DIR=${REPORT_DIR}" >> "${GITHUB_ENV}"
+
+      - name: Run Robot tests
+        env:
+          TEST_TAG: ${{ inputs.test_tag || 'Authentication' }}
+          BROWSER: ${{ inputs.browser || vars.BROWSER || 'Chrome' }}
+        run: robot -d "$REPORT_DIR" -v BROWSER:"${BROWSER}" -v HEADLESS:"${HEADLESS}" -v APP_BASE_URL:"${APP_BASE_URL}" -v TEST_USERNAME:"${TEST_USERNAME}" -v TEST_PASSWORD:"${TEST_PASSWORD}" -i "${TEST_TAG}" ./tests
+
+      - name: Upload HTML and XML test reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: robot-report-${{ inputs.browser || 'Chrome' }}-${{ inputs.test_tag || 'Authentication' }}-${{ github.run_id }}
+          path: ${{ env.REPORT_DIR }}
+          retention-days: 7
+          if-no-files-found: warn
