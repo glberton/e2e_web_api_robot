@@ -22,7 +22,7 @@ on:
         default: "Chrome"
         type: choice
         options:
-          - Chrome 
+          - Chrome
           - Firefox
           - Edge
 
@@ -31,7 +31,7 @@ permissions:
 
 jobs:
   tests_e2e:
-    name: Robot Tests (${{ inputs.browser || 'Chrome' }} - ${{ inputs.test_tag || 'Authentication' }})
+    name: Robot Tests (${{ inputs.browser || vars.BROWSER || 'Chrome' }} - ${{ inputs.test_tag || 'Authentication' }})
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -39,6 +39,7 @@ jobs:
       APP_BASE_URL: ${{ vars.APP_BASE_URL || 'https://practice.expandtesting.com' }}
       TEST_USERNAME: ${{ secrets.TEST_USERNAME || 'practice' }}
       TEST_PASSWORD: ${{ secrets.TEST_PASSWORD || 'SuperSecretPassword!' }}
+      BROWSER: ${{ inputs.browser || vars.BROWSER || 'Chrome' }}
       HEADLESS: "true"
 
     steps:
@@ -56,6 +57,16 @@ jobs:
           python -m pip install --upgrade pip
           pip install --no-cache-dir -r requirements.txt
 
+      - name: Install Microsoft Edge
+        if: ${{ env.BROWSER == 'Edge' }}
+        run: |
+          curl -fsSL https://packages.microsoft.com/keys/microsoft.asc | sudo gpg --dearmor \
+            -o /usr/share/keyrings/microsoft-edge.gpg
+          echo "deb [arch=amd64 signed-by=/usr/share/keyrings/microsoft-edge.gpg] https://packages.microsoft.com/repos/edge \
+            stable main" | sudo tee /etc/apt/sources.list.d/microsoft-edge.list > /dev/null
+          sudo apt-get update
+          sudo apt-get install -y microsoft-edge-stable
+
       - name: Prepare report output directory
         run: |
           REPORT_DIR="./reports/run_${{ github.run_id }}_${{ github.run_attempt }}"
@@ -65,14 +76,15 @@ jobs:
       - name: Run Robot tests
         env:
           TEST_TAG: ${{ inputs.test_tag || 'Authentication' }}
-          BROWSER: ${{ inputs.browser || vars.BROWSER || 'Chrome' }}
-        run: robot -d "$REPORT_DIR" -v BROWSER:"${BROWSER}" -v HEADLESS:"${HEADLESS}" -v APP_BASE_URL:"${APP_BASE_URL}" -v TEST_USERNAME:"${TEST_USERNAME}" -v TEST_PASSWORD:"${TEST_PASSWORD}" -i "${TEST_TAG}" ./tests
+        run: |
+          robot -d "$REPORT_DIR" -v BROWSER:"${BROWSER}" -v HEADLESS:"${HEADLESS}" -v APP_BASE_URL:"${APP_BASE_URL}" \
+            -v TEST_USERNAME:"${TEST_USERNAME}" -v TEST_PASSWORD:"${TEST_PASSWORD}" -i "${TEST_TAG}" ./tests
 
       - name: Upload HTML and XML test reports
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: robot-report-${{ inputs.browser || 'Chrome' }}-${{ inputs.test_tag || 'Authentication' }}-${{ github.run_id }}
+          name: robot-report-${{ inputs.browser || vars.BROWSER || 'Chrome' }}-${{ inputs.test_tag || 'Authentication' }}-${{ github.run_id }}
           path: ${{ env.REPORT_DIR }}
           retention-days: 7
           if-no-files-found: warn
